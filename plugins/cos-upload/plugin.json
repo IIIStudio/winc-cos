@@ -1,0 +1,147 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "id": "ck.cos-upload",
+  "name": "%plugin.name%",
+  "description": "%plugin.description%",
+  "version": "0.4.2",
+  "license": "MIT",
+  "winc": ">=0.4.0,<0.5.0",
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "permissions": [
+    "file",
+    {
+      "kind": "process",
+      "command": "python3"
+    },
+    {
+      "kind": "process",
+      "command": "python"
+    }
+  ],
+  "main": {
+    "command": {
+      "default": "python3 ${plugin:dir}/main.py",
+      "windows": "python ${plugin:dir}/main.py"
+    },
+    "files": [
+      "winc_cos_upload/__init__.py",
+      "winc_cos_upload/config.py",
+      "winc_cos_upload/cos.py",
+      "winc_cos_upload/crc64.py",
+      "winc_cos_upload/download.py",
+      "winc_cos_upload/engine.py",
+      "winc_cos_upload/errors.py",
+      "winc_cos_upload/excludes.py",
+      "winc_cos_upload/runtime.py",
+      "winc_cos_upload/scanner.py",
+      "winc_cos_upload/state.py"
+    ],
+    "documents": [
+      "*"
+    ],
+    "documentPatterns": [
+      "*"
+    ]
+  },
+  "contributes": {
+    "buttons": [
+      {
+        "where": "sidebar",
+        "title": "%button.upload.title%",
+        "icon": "icons/transfer.svg",
+        "command": "main:ck.cos-upload.upload",
+        "when": {
+          "remote": false
+        }
+      }
+    ],
+    "settings": [
+      {
+        "key": "bucket",
+        "title": "%setting.bucket.title%",
+        "description": "%setting.bucket.description%",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "region",
+        "title": "%setting.region.title%",
+        "description": "%setting.region.description%",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "prefix",
+        "title": "%setting.prefix.title%",
+        "description": "%setting.prefix.description%",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "secretId",
+        "title": "%setting.secretId.title%",
+        "description": "%setting.secretId.description%",
+        "type": "secret"
+      },
+      {
+        "key": "secretKey",
+        "title": "%setting.secretKey.title%",
+        "description": "%setting.secretKey.description%",
+        "type": "secret"
+      },
+      {
+        "key": "mirrorDeletes",
+        "title": "%setting.mirrorDeletes.title%",
+        "description": "%setting.mirrorDeletes.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "autoUpload",
+        "title": "%setting.autoUpload.title%",
+        "description": "%setting.autoUpload.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "conflictPolicy",
+        "title": "%setting.conflictPolicy.title%",
+        "description": "%setting.conflictPolicy.description%",
+        "type": "choice",
+        "options": [
+          "skip",
+          "localWins"
+        ],
+        "optionLabels": [
+          "%setting.conflictPolicy.skip%",
+          "%setting.conflictPolicy.localWins%"
+        ],
+        "default": "skip"
+      },
+      {
+        "key": "exclude",
+        "title": "%setting.exclude.title%",
+        "description": "%setting.exclude.description%",
+        "type": "string",
+        "multiline": true,
+        "default": ".git/\n.DS_Store\nThumbs.db"
+      },
+      {
+        "key": "concurrency",
+        "title": "%setting.concurrency.title%",
+        "description": "%setting.concurrency.description%",
+        "type": "number",
+        "default": 4,
+        "min": 1,
+        "max": 8,
+        "integer": true
+      }
+    ]
+  }
+}
