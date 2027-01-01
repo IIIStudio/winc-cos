@@ -319,9 +319,17 @@ def format_download_notification(result):
             message += f"。已完成部分：{counts}"
         if any(code in result.fatal for code in _AUTH_HINT_CODES):
             message += "。请检查 SecretId/SecretKey、存储桶名称与访问权限"
+        message += "。请清空工作区文件夹后再次点击按钮重新下载"
         return clip(message, 490), True
     if result.canceled:
-        return clip(f"COS 下载已取消：{counts}。已下载的文件不会回滚", 490), False
+        return (
+            clip(
+                f"COS 下载已取消：{counts}。已下载的文件不会回滚；"
+                "请清空工作区文件夹后再次点击按钮重新下载",
+                490,
+            ),
+            False,
+        )
     message = f"COS 下载完成：{counts}"
     if result.skipped or result.failed:
         message += "。未下载项详情见插件日志"
@@ -794,7 +802,6 @@ class PluginRuntime:
                         config.concurrency,
                     )
                 )
-            client = self._client_factory(config)
             callbacks = EngineCallbacks(
                 progress=self._set_progress,
                 confirm=self._confirm,
@@ -802,6 +809,20 @@ class PluginRuntime:
             )
             state_dir = self._state_dir or default_state_dir()
             store = StateStore(state_dir, root, config.target)
+            if (
+                kind != "download"
+                and not getattr(task, "auto", False)
+                and store.download_incomplete()
+                and not workspace_is_empty(root)
+            ):
+                message = (
+                    "上次下载未完成，工作区中已有文件。请先清空工作区文件夹，"
+                    "再点击按钮重新下载。"
+                )
+                self._log(f"上传未开始：{message}")
+                self._notify(f"COS 上传未开始：{message}", error=True)
+                return
+            client = self._client_factory(config)
             if kind == "download":
                 engine = DownloadEngine(
                     workspace_root=root,

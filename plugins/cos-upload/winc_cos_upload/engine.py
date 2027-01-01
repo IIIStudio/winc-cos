@@ -443,17 +443,12 @@ class SyncEngine:
 
     # ---------------------------------------------------------------- scanning
 
-    def _verify_one(self, rel_key, cancel):
-        self._check_worker_start()
-        try:
-            return self.client.head_object(self._key(rel_key), cancel)
-        except (OperationCanceled, _AbortRun):
-            raise
-        except CosError as error:
-            return error
-
     def _verify_unchanged(self, snapshot, manifest_files):
-        """Check remote objects for locally unchanged manifest entries."""
+        """Check remote objects for locally unchanged manifest entries.
+
+        Lists the target prefix once (paginated by the client) instead of
+        sending one HEAD request per unchanged file.
+        """
         candidates = {}
         for rel_key, local in snapshot.entries.items():
             existing = manifest_files.get(rel_key)
@@ -462,55 +457,40 @@ class SyncEngine:
         if not candidates:
             return set(), set()
         cancel = self.callbacks.cancel_event
+        try:
+            listed = self.client.list_objects(self.target.prefix, cancel_event=cancel)
+        except OperationCanceled:
+            raise
+        except CosError as error:
+            if error.fatal:
+                self._set_fatal(
+                    f"列举远端对象 {self.target.prefix} 失败：{error}"
+                )
+                raise _AbortRun() from None
+            self._log(
+                f"列举远端对象 {self.target.prefix} 失败，跳过本次校验：{error}"
+            )
+            return set(), set()
+        except _AbortRun:
+            raise
+        except Exception as error:  # defensive: never leave the run hanging
+            self._set_fatal(
+                f"列举远端对象 {self.target.prefix} 失败：{error}"
+            )
+            raise _AbortRun() from None
+        if cancel.is_set():
+            raise OperationCanceled()
+        remote_objects = {
+            item.key: RemoteObject(size=item.size, etag=item.etag) for item in listed
+        }
         missing = set()
         changed = set()
-        cancelled = False
-        fatal = False
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=self.config.concurrency, thread_name_prefix="cos-verify"
-        ) as pool:
-            futures = {
-                pool.submit(self._verify_one, rel_key, cancel): rel_key
-                for rel_key in sorted(candidates)
-            }
-            for future in concurrent.futures.as_completed(futures):
-                rel_key = futures[future]
-                try:
-                    outcome = future.result()
-                except OperationCanceled:
-                    cancelled = True
-                    continue
-                except _AbortRun:
-                    fatal = True
-                    continue
-                except Exception as error:  # defensive: never leave the run hanging
-                    self._set_fatal(
-                        f"检查远端对象 {self._key(rel_key)} 失败：{error}"
-                    )
-                    fatal = True
-                    continue
-                if isinstance(outcome, CosError):
-                    if outcome.fatal:
-                        self._set_fatal(
-                            f"检查远端对象 {self._key(rel_key)} 失败：{outcome}"
-                        )
-                        fatal = True
-                    else:
-                        self._log(
-                            f"检查远端对象 {self._key(rel_key)} 失败，"
-                            f"跳过本次校验：{outcome}"
-                        )
-                    continue
-                if outcome is None:
-                    missing.add(rel_key)
-                elif not remote_matches_entry(candidates[rel_key], outcome):
-                    changed.add(rel_key)
-        if cancelled or cancel.is_set():
-            if fatal or self.result.fatal:
-                raise _AbortRun()
-            raise OperationCanceled()
-        if fatal or self.result.fatal:
-            raise _AbortRun()
+        for rel_key in sorted(candidates):
+            remote = remote_objects.get(self._key(rel_key))
+            if remote is None:
+                missing.add(rel_key)
+            elif not remote_matches_entry(candidates[rel_key], remote):
+                changed.add(rel_key)
         if missing or changed:
             self._log(
                 f"远端校验：{len(missing)} 个纳管对象在 COS 缺失，"
@@ -1160,9 +1140,13 @@ class SyncEngine:
             self._completed = min(self._total, self._completed + len(cleanup))
             self._emit_progress_locked()
 
-    def _confirm_bulk_delete(self, keys):
-        title = f"删除 {len(keys)} 个远端对象？"
-        detail = _sample_keys(keys)
+    def _confirm_bulk_delete(self, keys, removes_all=False):
+        if removes_all:
+            title = f"删除上一份清单的全部 {len(keys)} 个远端对象？"
+            detail = "这会移除上一份清单的全部对象：" + _sample_keys(keys)
+        else:
+            title = f"删除 {len(keys)} 个远端对象？"
+            detail = _sample_keys(keys)
         items = [
             ("确认删除", detail),
             ("保留这些对象", "跳过全部远端删除并保留清单记录"),
@@ -1185,6 +1169,9 @@ class SyncEngine:
     def _execute(self):
         self._local_cache_dirty = False
         self._download_incomplete = self._download_incomplete_active()
+        previous_manifest_keys = {
+            self._key(rel_key) for rel_key in self._manifest["files"]
+        }
         if self._download_incomplete and self.config.mirror_deletes:
             self._log(
                 "检测到未完成下载标记：本轮禁止删除任何远端对象（含移动旧对象清理），"
@@ -1257,8 +1244,13 @@ class SyncEngine:
                 self._key(task.src_key if kind == "move" else task.rel_key)
                 for kind, task in cleanup
             ]
-            if len(delete_keys) >= _BULK_DELETE_THRESHOLD:
-                if not self._confirm_bulk_delete(delete_keys):
+            removes_all = bool(previous_manifest_keys) and previous_manifest_keys.issubset(
+                set(delete_keys)
+            )
+            if len(delete_keys) >= _BULK_DELETE_THRESHOLD or removes_all:
+                if not self._confirm_bulk_delete(
+                    delete_keys, removes_all=removes_all
+                ):
                     self._skip_cleanup(cleanup, "已跳过全部远端删除并保留清单记录")
                     return
 

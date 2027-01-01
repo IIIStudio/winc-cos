@@ -15,6 +15,7 @@ from .errors import OperationCanceled, ScanError
 _HASH_CHUNK = 1024 * 1024
 _HASH_ATTEMPTS = 3
 _SYSTEM_JUNK_FILES = {".ds_store", "thumbs.db", "desktop.ini"}
+_DOWNLOAD_TEMP_PREFIX = ".winc-cos-download-"
 
 
 class UnstableFileError(Exception):
@@ -143,8 +144,9 @@ def _add_warning(result, message):
 def workspace_is_empty(root):
     """Whether the workspace contains no content worth uploading.
 
-    Empty directories and OS metadata files (``.DS_Store``, ``Thumbs.db``,
-    ``desktop.ini``) are ignored.  Any other regular file, symlink or special
+    Empty directories, OS metadata files (``.DS_Store``, ``Thumbs.db``,
+    ``desktop.ini``) and leftover download temporary files
+    (``.winc-cos-download-*``) are ignored.  Any other regular file, symlink or special
     entry makes the workspace non-empty.  Unreadable paths are treated as
     non-empty so the caller falls back to the normal upload path.
     """
@@ -167,7 +169,10 @@ def workspace_is_empty(root):
                         stack.append(entry.path)
                         continue
                     if entry.is_file(follow_symlinks=False):
-                        if entry.name.lower() in _SYSTEM_JUNK_FILES:
+                        if (
+                            entry.name.lower() in _SYSTEM_JUNK_FILES
+                            or entry.name.startswith(_DOWNLOAD_TEMP_PREFIX)
+                        ):
                             continue
                         return False
                     return False
@@ -246,6 +251,10 @@ def scan_workspace(root, matcher, manifest_files, cancel_event=None, logger=None
                 continue
             except OSError as error:
                 raise ScanError(f"无法访问 {dir_entry.path}：{error}") from None
+
+            if nfc_name.startswith(_DOWNLOAD_TEMP_PREFIX):
+                result.excluded_count += 1
+                continue
 
             if matcher.is_excluded(rel_nfc, is_dir=False):
                 result.excluded_count += 1

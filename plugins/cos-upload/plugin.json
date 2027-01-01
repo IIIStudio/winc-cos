@@ -26,8 +26,8 @@
   ],
   "main": {
     "command": {
-      "default": "python3 ${plugin:dir}/main.py",
-      "windows": "python ${plugin:dir}/main.py"
+      "default": "python3 ${plugin:dir}/.winc-bin/main.py",
+      "windows": "python ${plugin:dir}/.winc-bin/main.py"
     },
     "files": [
       "winc_cos_upload/__init__.py",
@@ -47,7 +47,39 @@
     ],
     "documentPatterns": [
       "*"
-    ]
+    ],
+    "binaries": {
+      "macos-arm64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-macos-arm64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      },
+      "macos-x64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-macos-x64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      },
+      "linux-arm64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-linux-arm64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      },
+      "linux-x64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-linux-x64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      },
+      "windows-arm64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-windows-arm64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      },
+      "windows-x64": {
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-windows-x64.zip",
+        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
+        "size": 184551
+      }
+    }
   },
   "contributes": {
     "buttons": [

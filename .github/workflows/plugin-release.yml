@@ -1,0 +1,66 @@
+name: Build plugin binaries
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/cos-upload/**"
+      - "scripts/build_binaries.py"
+      - ".github/workflows/plugin-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cos-upload-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read plugin version
+        id: meta
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("plugins/cos-upload/plugin.json").read_text(encoding="utf-8"))
+          print("version=" + str(manifest["version"]))
+          print("tag=v" + str(manifest["version"]))
+          PY
+      - name: Build prebuilt archives
+        run: python3 scripts/build_binaries.py --output dist/binaries
+      - name: Verify manifest binaries
+        run: |
+          python3 scripts/build_binaries.py --output dist/binaries \
+            --repository "$GITHUB_REPOSITORY" \
+            --verify-manifest plugins/cos-upload/plugin.json
+      - name: Check existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release create "$TAG" dist/binaries/*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "cos-upload $VERSION" \
+            --notes "Prebuilt cos-upload $VERSION archives built from source at $GITHUB_SHA."
