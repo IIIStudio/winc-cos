@@ -5,7 +5,7 @@
   "id": "ck.cos-upload",
   "name": "%plugin.name%",
   "description": "%plugin.description%",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "winc": ">=0.4.0,<0.5.0",
   "platforms": [
@@ -107,7 +107,7 @@
         "title": "%setting.autoUpload.title%",
         "description": "%setting.autoUpload.description%",
         "type": "boolean",
-        "default": true
+        "default": false
       },
       {
         "key": "conflictPolicy",

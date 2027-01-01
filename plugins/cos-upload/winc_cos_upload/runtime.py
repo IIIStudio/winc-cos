@@ -800,19 +800,20 @@ class PluginRuntime:
                 confirm=self._confirm,
                 cancel_event=task.cancel_event,
             )
+            state_dir = self._state_dir or default_state_dir()
+            store = StateStore(state_dir, root, config.target)
             if kind == "download":
                 engine = DownloadEngine(
                     workspace_root=root,
                     config=config,
                     client=client,
+                    store=store,
                     callbacks=callbacks,
                     logger=self._log,
                 )
                 result = engine.run()
                 message, is_error = format_download_notification(result)
             else:
-                state_dir = self._state_dir or default_state_dir()
-                store = StateStore(state_dir, root, config.target)
                 engine = SyncEngine(
                     workspace_root=root,
                     config=config,

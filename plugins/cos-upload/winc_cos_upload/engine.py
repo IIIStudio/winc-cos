@@ -41,6 +41,7 @@ from .state import (
 )
 
 _CHUNK = 1024 * 1024
+_BULK_DELETE_THRESHOLD = 2
 
 
 class _AbortRun(Exception):
@@ -221,6 +222,7 @@ class SyncEngine:
         self._mutated = False
         self._publish_blocked = False
         self._remote_original = None
+        self._download_incomplete = False
         self._state_key = config.state_key()
         self._total = 0
         self._completed = 0
@@ -301,6 +303,16 @@ class SyncEngine:
             if not self.result.fatal:
                 self.result.fatal = f"保存本地状态失败：{error}"
                 self._log(f"任务中止：{self.result.fatal}")
+
+    def _download_incomplete_active(self):
+        checker = getattr(self.store, "download_incomplete", None)
+        if checker is None:
+            return False
+        try:
+            return bool(checker())
+        except Exception:
+            # A marker that cannot be checked must be treated as present.
+            return True
 
     # ---------------------------------------------------------------- manifest
 
@@ -431,11 +443,88 @@ class SyncEngine:
 
     # ---------------------------------------------------------------- scanning
 
-    def _plan(self, snapshot):
+    def _verify_one(self, rel_key, cancel):
+        self._check_worker_start()
+        try:
+            return self.client.head_object(self._key(rel_key), cancel)
+        except (OperationCanceled, _AbortRun):
+            raise
+        except CosError as error:
+            return error
+
+    def _verify_unchanged(self, snapshot, manifest_files):
+        """Check remote objects for locally unchanged manifest entries."""
+        candidates = {}
+        for rel_key, local in snapshot.entries.items():
+            existing = manifest_files.get(rel_key)
+            if existing is not None and existing["sha256"] == local.sha256:
+                candidates[rel_key] = existing
+        if not candidates:
+            return set(), set()
+        cancel = self.callbacks.cancel_event
+        missing = set()
+        changed = set()
+        cancelled = False
+        fatal = False
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=self.config.concurrency, thread_name_prefix="cos-verify"
+        ) as pool:
+            futures = {
+                pool.submit(self._verify_one, rel_key, cancel): rel_key
+                for rel_key in sorted(candidates)
+            }
+            for future in concurrent.futures.as_completed(futures):
+                rel_key = futures[future]
+                try:
+                    outcome = future.result()
+                except OperationCanceled:
+                    cancelled = True
+                    continue
+                except _AbortRun:
+                    fatal = True
+                    continue
+                except Exception as error:  # defensive: never leave the run hanging
+                    self._set_fatal(
+                        f"检查远端对象 {self._key(rel_key)} 失败：{error}"
+                    )
+                    fatal = True
+                    continue
+                if isinstance(outcome, CosError):
+                    if outcome.fatal:
+                        self._set_fatal(
+                            f"检查远端对象 {self._key(rel_key)} 失败：{outcome}"
+                        )
+                        fatal = True
+                    else:
+                        self._log(
+                            f"检查远端对象 {self._key(rel_key)} 失败，"
+                            f"跳过本次校验：{outcome}"
+                        )
+                    continue
+                if outcome is None:
+                    missing.add(rel_key)
+                elif not remote_matches_entry(candidates[rel_key], outcome):
+                    changed.add(rel_key)
+        if cancelled or cancel.is_set():
+            if fatal or self.result.fatal:
+                raise _AbortRun()
+            raise OperationCanceled()
+        if fatal or self.result.fatal:
+            raise _AbortRun()
+        if missing or changed:
+            self._log(
+                f"远端校验：{len(missing)} 个纳管对象在 COS 缺失，"
+                f"{len(changed)} 个已被外部修改"
+            )
+        return missing, changed
+
+    def _plan(self, snapshot, missing_remote=None, changed_remote=None):
         """Turn snapshot + manifest into tasks; updates counters and local cache."""
         manifest_files = self._manifest["files"]
         matcher = self.config.exclude
         files = snapshot.entries
+        missing_remote = missing_remote or set()
+        changed_remote = changed_remote or set()
         self.result.excluded = snapshot.excluded_count
         adds, updates, moves, deletes = [], [], [], []
 
@@ -449,6 +538,20 @@ class SyncEngine:
                 pending_new[rel_key] = local
                 continue
             if existing["sha256"] == local.sha256:
+                if rel_key in missing_remote:
+                    self._log(f"远端对象在 COS 缺失，重新上传 {self._key(rel_key)}")
+                    adds.append(AddTask(tid=0, rel_key=rel_key, local=local))
+                    continue
+                if rel_key in changed_remote:
+                    updates.append(
+                        UpdateTask(
+                            tid=0,
+                            rel_key=rel_key,
+                            local=local,
+                            entry=copy.deepcopy(existing),
+                        )
+                    )
+                    continue
                 self._bump("unchanged")
                 cache_changed = False
                 if existing.get("localMtimeNs") != local.mtime_ns:
@@ -511,9 +614,15 @@ class SyncEngine:
         for rel_key in sorted(stale):
             if rel_key in matched_stale:
                 continue
-            if self.config.mirror_deletes:
+            if self.config.mirror_deletes and not self._download_incomplete:
                 deletes.append(
                     DeleteTask(tid=0, rel_key=rel_key, entry=copy.deepcopy(stale[rel_key]))
+                )
+            elif self.config.mirror_deletes:
+                self._log(
+                    "未完成下载保护：保留纳管远端对象 {}，不执行删除".format(
+                        self._key(rel_key)
+                    )
                 )
             else:
                 self._log(
@@ -933,6 +1042,12 @@ class SyncEngine:
         self._check_worker_start()
         full = self._key(task.rel_key)
         entry = task.entry
+        if self._download_incomplete_active():
+            self._log(
+                f"存在未完成下载标记：保留远端对象 {full} 及其清单记录，跳过删除"
+            )
+            self._complete_task()
+            return
         try:
             head = self.client.head_object(full, self.callbacks.cancel_event)
         except OperationCanceled:
@@ -980,6 +1095,12 @@ class SyncEngine:
         self._check_worker_start()
         full_src = self._key(task.src_key)
         label = f"清理移动源 {full_src}"
+        if self._download_incomplete_active():
+            self._log(
+                f"存在未完成下载标记：保留移动源 {full_src} 及其清单记录，跳过删除"
+            )
+            self._complete_task()
+            return
         if task.src_state == "mismatch":
             self._fail_task(
                 label,
@@ -1031,8 +1152,44 @@ class SyncEngine:
 
     # --------------------------------------------------------------- execution
 
+    def _skip_cleanup(self, cleanup, message):
+        if not cleanup:
+            return
+        self._log(f"{message}（共 {len(cleanup)} 个任务）")
+        with self._lock:
+            self._completed = min(self._total, self._completed + len(cleanup))
+            self._emit_progress_locked()
+
+    def _confirm_bulk_delete(self, keys):
+        title = f"删除 {len(keys)} 个远端对象？"
+        detail = _sample_keys(keys)
+        items = [
+            ("确认删除", detail),
+            ("保留这些对象", "跳过全部远端删除并保留清单记录"),
+        ]
+        try:
+            # Preselect the safe option ("保留这些对象"); deleting many objects
+            # requires a deliberate choice.
+            choice = self.callbacks.confirm(title, items, selected=1)
+        except Exception as error:
+            self._log(f"无法显示删除确认：{error}")
+            return False
+        if choice == 0:
+            self._log(f"用户确认删除 {len(keys)} 个远端对象：{detail}")
+            return True
+        self._log(
+            f"用户未确认删除 {len(keys)} 个远端对象，跳过全部远端删除并保留清单记录"
+        )
+        return False
+
     def _execute(self):
         self._local_cache_dirty = False
+        self._download_incomplete = self._download_incomplete_active()
+        if self._download_incomplete and self.config.mirror_deletes:
+            self._log(
+                "检测到未完成下载标记：本轮禁止删除任何远端对象（含移动旧对象清理），"
+                "保留纳管清单记录"
+            )
         self._emit_progress("COS 检查变更中…")
 
         snapshot = scan_workspace(
@@ -1042,7 +1199,14 @@ class SyncEngine:
             cancel_event=self.callbacks.cancel_event,
             logger=self._log,
         )
-        adds, updates, moves, deletes = self._plan(snapshot)
+        missing_remote, changed_remote = self._verify_unchanged(
+            snapshot, self._manifest["files"]
+        )
+        adds, updates, moves, deletes = self._plan(
+            snapshot,
+            missing_remote=missing_remote,
+            changed_remote=changed_remote,
+        )
         if self._local_cache_dirty:
             with self._lock:
                 self._save_manifest_locked()
@@ -1080,6 +1244,23 @@ class SyncEngine:
                     cleanup.append(("move", task))
         for task in deletes:
             cleanup.append(("delete", task))
+
+        if cleanup and self._download_incomplete_active():
+            self._skip_cleanup(
+                cleanup,
+                "检测到未完成下载标记：跳过全部远端删除并保留清单记录",
+            )
+            return
+
+        if cleanup:
+            delete_keys = [
+                self._key(task.src_key if kind == "move" else task.rel_key)
+                for kind, task in cleanup
+            ]
+            if len(delete_keys) >= _BULK_DELETE_THRESHOLD:
+                if not self._confirm_bulk_delete(delete_keys):
+                    self._skip_cleanup(cleanup, "已跳过全部远端删除并保留清单记录")
+                    return
 
         def cleanup_worker(item):
             kind, task = item

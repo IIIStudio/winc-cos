@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from .config import RESERVED_DIR, workspace_folder_name
 from .engine import EngineCallbacks
-from .errors import CosError, OperationCanceled
+from .errors import CosError, OperationCanceled, StateError
 
 class _AbortRun(Exception):
     """Internal signal: a fatal download error was recorded."""
@@ -58,12 +58,15 @@ def _normalize_remote_rel_key(raw):
 class DownloadEngine:
     """One-way restore: COS prefix -> empty local workspace (never overwrites files)."""
 
-    def __init__(self, *, workspace_root, config, client, callbacks=None, logger=None):
+    def __init__(
+        self, *, workspace_root, config, client, store=None, callbacks=None, logger=None
+    ):
         self.root = os.path.abspath(workspace_root)
         self.config = config
         self.target = config.target
         self.prefix = config.target.prefix
         self.client = client
+        self.store = store
         self.callbacks = callbacks or EngineCallbacks()
         self._logger = logger or (lambda message: None)
         self.result = DownloadResult(scope=f"{self.target.bucket}/{self.prefix}")
@@ -257,7 +260,44 @@ class DownloadEngine:
         )
         self._log(f"下载{word}：{self.result.counts_text()}")
 
+    def _mark_download_incomplete(self):
+        if self.store is None:
+            return True
+        marker = getattr(self.store, "mark_download_incomplete", None)
+        if marker is None:
+            return True
+        try:
+            marker()
+        except StateError as error:
+            self.result.fatal = str(error)
+            self._log(f"任务中止：{self.result.fatal}")
+            return False
+        return True
+
+    def _clear_download_incomplete(self):
+        if self.store is None:
+            return
+        clear = getattr(self.store, "clear_download_incomplete", None)
+        if clear is None:
+            return
+        try:
+            clear()
+        except StateError as error:
+            self._log(f"告警：{error}")
+
+    def _finish_download_marker(self):
+        completed = self.result.not_found or (
+            not self.result.canceled
+            and not self.result.fatal
+            and self.result.failed == 0
+            and self.result.skipped == 0
+        )
+        if completed:
+            self._clear_download_incomplete()
+
     def run(self):
+        if not self._mark_download_incomplete():
+            return self.result
         self._log(
             f"开始下载：工作区 {self.root} <- {self.target.display()}；"
             f"并发={self.config.concurrency}"
@@ -276,6 +316,7 @@ class DownloadEngine:
                 self._log(
                     f"COS没有这个工作区：{self.result.scope} 下没有可下载的文件"
                 )
+                self._finish_download_marker()
                 return self.result
             self._total = len(tasks)
             self._completed = 0
@@ -293,4 +334,5 @@ class DownloadEngine:
             self.result.fatal = f"访问本地工作区失败：{error}"
             self._log(f"任务中止：{self.result.fatal}")
         self._log_summary()
+        self._finish_download_marker()
         return self.result

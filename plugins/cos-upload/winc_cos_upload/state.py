@@ -308,9 +308,38 @@ class StateStore:
         ).hexdigest()[:32]
         self.path = os.path.join(self.state_dir, f"cos-upload-{digest}.json")
         self.lock_path = os.path.join(self.state_dir, f"cos-upload-{digest}.lock")
+        self.download_marker_path = os.path.join(
+            self.state_dir, f"cos-upload-{digest}.download-incomplete.json"
+        )
 
     def exclusive_lock(self):
         return FileLock(self.lock_path)
+
+    def mark_download_incomplete(self):
+        """Persist a marker while a download is in progress or incomplete."""
+        payload = {
+            "schemaVersion": 1,
+            "workspaceRoot": self.workspace_root,
+            "target": self.target.as_dict(),
+            "startedAt": now_rfc3339(),
+        }
+        try:
+            _atomic_write(self.download_marker_path, payload)
+        except OSError as error:
+            raise StateError(f"无法写入下载保护标记：{error}") from None
+
+    def clear_download_incomplete(self):
+        """Remove the marker only after a download completed in full."""
+        try:
+            os.unlink(self.download_marker_path)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise StateError(f"无法清除下载保护标记：{error}") from None
+        _fsync_directory(os.path.dirname(self.download_marker_path))
+
+    def download_incomplete(self):
+        return os.path.lexists(self.download_marker_path)
 
     def load_local(self):
         try:

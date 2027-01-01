@@ -13,7 +13,7 @@
   "setting.secretKey.title": "SecretKey",
   "setting.secretKey.description": "腾讯云 API SecretKey，保存在系统凭据库中，不会写入项目或日志。",
   "setting.autoUpload.title": "保存后自动上传",
-  "setting.autoUpload.description": "默认开启。开启后，在 Winc 中保存工作区文件时立即在后台执行增量上传；若此刻已有上传或下载任务在运行，不会并发启动新任务，而是在当前任务结束后补传最新变更。有文件变更时弹出“COS 自动上传完成”通知并显示状态栏进度；没有变更时静默；冲突、失败或配置错误仍会提示。Winc 关闭窗口时会立即终止插件进程，因此不能保证点击关闭时正在进行的自动上传完成；重要内容请先手动上传并确认完成再关闭。",
+  "setting.autoUpload.description": "默认关闭。开启后，在 Winc 中保存工作区文件时立即在后台执行增量上传；若此刻已有上传或下载任务在运行，不会并发启动新任务，而是在当前任务结束后补传最新变更。有文件变更时弹出“COS 自动上传完成”通知并显示状态栏进度；没有变更时静默；冲突、失败或配置错误仍会提示。Winc 关闭窗口时会立即终止插件进程，因此不能保证点击关闭时正在进行的自动上传完成；重要内容请先手动上传并确认完成再关闭。",
   "setting.mirrorDeletes.title": "同步远端删除（镜像模式）",
   "setting.mirrorDeletes.description": "开启后，本地移动、重命名或删除的已纳管文件会清理远端旧对象。关闭后只上传不删除；重新开启后的下一次上传会清理此前积累的待清理对象。未纳管对象始终不会被自动删除。",
   "setting.conflictPolicy.title": "远端冲突策略",
