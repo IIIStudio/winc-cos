@@ -5,7 +5,7 @@
   "id": "ck.cos-upload",
   "name": "%plugin.name%",
   "description": "%plugin.description%",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "license": "MIT",
   "winc": ">=0.4.0,<0.5.0",
   "platforms": [
@@ -50,34 +50,34 @@
     ],
     "binaries": {
       "macos-arm64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-macos-arm64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-macos-arm64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       },
       "macos-x64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-macos-x64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-macos-x64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       },
       "linux-arm64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-linux-arm64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-linux-arm64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       },
       "linux-x64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-linux-x64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-linux-x64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       },
       "windows-arm64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-windows-arm64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-windows-arm64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       },
       "windows-x64": {
-        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.3/cos-upload-windows-x64.zip",
-        "sha256": "6ba651d0baffe966dfe48aabdccca91f0a5e2a298d68000ab008fb292ac82fb9",
-        "size": 184551
+        "url": "https://github.com/IIIStudio/winc-cos/releases/download/v0.4.4/cos-upload-windows-x64.zip",
+        "sha256": "c6c3843c7d4d21bc41efc512fb2698c68ee4f076be15a04f7abf9d3cdb4e10f3",
+        "size": 185089
       }
     }
   },

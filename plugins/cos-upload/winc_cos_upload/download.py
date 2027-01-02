@@ -286,13 +286,21 @@ class DownloadEngine:
             self._log(f"告警：{error}")
 
     def _finish_download_marker(self):
+        # Skipped objects (files already present locally or remote keys that
+        # cannot be restored, such as README.md/Readme.md on a case-insensitive
+        # disk) do not mean the download was interrupted.  Only cancellation,
+        # a fatal error or failed tasks leave the guard armed; otherwise a
+        # permanently skipped object would block manual upload forever.
         completed = self.result.not_found or (
             not self.result.canceled
             and not self.result.fatal
             and self.result.failed == 0
-            and self.result.skipped == 0
         )
         if completed:
+            if self.result.skipped:
+                self._log(
+                    "下载结束但存在跳过项：跳过项不视为下载中断，已清除下载保护标记"
+                )
             self._clear_download_incomplete()
 
     def run(self):
